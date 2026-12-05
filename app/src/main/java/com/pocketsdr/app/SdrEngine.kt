@@ -714,8 +714,8 @@ class SdrEngine private constructor(
         val smooth = specSmooth   // 谱线专用平滑缓冲
         val peak = specPeak
         val holdOn = peakHoldEnabled
-        // 峰值衰减系数：每帧掉约 0.000009765625 dB，滑落更顺滑、不显突兀
-        val peakDecay = 0.0000000000000000002220446049250313080847263336181640625f
+        // 峰值衰减系数：每帧掉约 0.0000048828125 dB，滑落更顺滑、不显突兀
+        val peakDecay = 0.00000000000000000011102230246251565404236316680908203125f
         for (k in 0 until fftSize) {
             val src = (k + half) and (fftSize - 1)
             val db = 10f * (Math.log10((fftPower[src] * scaleInv).toDouble() + 1e-12)).toFloat()
