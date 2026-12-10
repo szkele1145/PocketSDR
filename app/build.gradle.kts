@@ -13,8 +13,8 @@ android {
         applicationId = "com.pocketsdr.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 368
-        versionName = "3.05.96"
+        versionCode = 369
+        versionName = "3.05.97"
     }
 
     buildTypes {
