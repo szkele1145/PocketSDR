@@ -42,11 +42,13 @@
 
 ## 质量
 
-每一版发布前都要过一遍 `tools\verify.ps1`（simcheck 门禁）：
+每一版发布前都要过一遍 `tools\simcheck\run.ps1`（simcheck 门禁，桌面 JVM 端运行，不依赖 Android）：
 
-- **App 内 DSP 自检**（8 项）：FFT bin 定位、抽取器阻带、FM 鉴频精度、SSB 镜像抑制、立体声分离度、音频通路、RDS 台名端到端、RDS 弱信号阈值
+- **App 内 DSP 自检**（9 项）：FFT bin 定位、抽取器阻带、FM 鉴频精度、SSB 镜像抑制、立体声分离度、音频通路、RDS 台名端到端、RDS 弱信号阈值、仿真源增益模型
+- **FC0013 PLL 寄存器交叉验证**：基准值来自 librtlsdr 独立实现，覆盖 FM/航空/业余/ISM/27 MHz 八个频点
 - **RDS 独立交叉验证**：完全独立于项目代码的 IEC 62106 参考解码器（自己的解调器/CRC/位布局），验证编码器波形符合规范——「编码解码器自洽但都错」的位布局 bug（v2.78.0 段地址错位）就是这么抓到的
-- **RDS 抗噪回归**：调制度 2%~10%、载波相位 0~315°、SNR 20/15/10/7 dB 全部要求解出完整台名
+- **RDS 抗噪回归**：调制度 2%~10%、载波相位 0~315°、SNR 20/15/10/7 dB 全部要求解出完整台名；SNR 5 dB 要求至少解出部分台名
+- **RDS 换台污染检查**：切台时必须重置状态，不允许旧台名残留或两台段混拼
 
 夜间自主开发抓出并修复的真 bug（节选，详见 NIGHTLOG.md）：
 - RDS 段地址写在 C1/C0 交通标志位上（编码解码器都错但自洽，真机上台名只会显示前 2 个字符）
@@ -60,8 +62,6 @@
 ```powershell
 .\build.ps1 -Task assembleDebug   # 本地构建
 .\tools\simcheck\run.ps1          # 桌面 DSP/RDS 全套自检（不依赖 Android）
-.\tools\verify.ps1 -Version x.y.z # 发布门禁：simcheck + APK 版本核对
-.\publish.ps1 ...                 # 提交/发布到 GitHub（幂等，可安全重跑）
 ```
 
 ## Roadmap
