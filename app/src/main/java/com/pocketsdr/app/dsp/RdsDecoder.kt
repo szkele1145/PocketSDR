@@ -372,22 +372,26 @@ class RdsDecoder(private val fs: Float) {
         }
     }
 
-    /** 汇总诊断计数：哪条候选流 CRC 通过得最多；平票时以 PI 位匹配率打平。 */
+    /** 汇总诊断计数：哪条候选流 CRC 通过得最多；以 PI 位匹配率作为细分权重。 */
     private fun refreshDiag() {
         var bestIdx = -1
-        var best = 0
-        var bestRate = 0f
+        var bestScore = 0
+        var bestBlocks = 0
         var total = 0
         for (i in streams.indices) {
-            val g = streams[i].goodBlocks
+            val s = streams[i]
+            val g = s.goodBlocks
             total += g
-            // 主判据：CRC 通过块数更多；平票时 PI 匹配率更高者胜（训练序列约束）。
-            if (g > best || (g == best && g > 0 && streams[i].piMatchRate > bestRate)) {
-                best = g; bestRate = streams[i].piMatchRate; bestIdx = i
+            // 主判据：CRC 通过块数更多；同好块数时以 PI 位匹配率细分（训练序列约束）。
+            // 评分 = goodBlocks * 16 + piMatchedBits：好块数优先，PI 匹配提供细分，
+            // 让 PI 匹配率高的正确候选流在好块数相近时胜出，降低 BER。
+            val score = g * 16 + s.piMatchedBits
+            if (score > bestScore) {
+                bestScore = score; bestBlocks = g; bestIdx = i
             }
         }
         crcBlocksOk = total
-        bestPhaseIdx = if (best > 0) bestIdx else -1
+        bestPhaseIdx = if (bestBlocks > 0) bestIdx else -1
         // PS 段进度取「最好的那条候选流」——错的候选流可能也收到了几段，
         // 但它收到的多半是乱码，显示出来会误导用户。
         val bestStream = if (bestIdx >= 0) streams[bestIdx] else null
