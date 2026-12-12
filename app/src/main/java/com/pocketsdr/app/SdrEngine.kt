@@ -301,6 +301,8 @@ class SdrEngine private constructor(
     /** 静噪是否已开（DSP 线程写，UI 读）：开了说明信号确实超过门限 */
     @Volatile var squelchIsOpen: Boolean = false
         private set
+    /** 音频输出淡入淡出增益（0~1），消除静噪/静音硬开关的咔哒声 */
+    private var audioFade = 0f
     @Volatile var signalDb = -120f
     private var signalDbSmooth = -120f   // 信号强度条 EMA 平滑，避免跳闪
     /** 立体声锁定强度 0..1（UI 显示 ST 指示） */
@@ -651,14 +653,28 @@ class SdrEngine private constructor(
         // 录音：不受静噪/静音影响
         recorder?.write(audioFrames, frames * 2)
 
-        if (outputMuted || !squelchOpen) {
-            // 静音/静噪关闭：扬声器不出声，但照样喂 AudioTrack（全零）。
+        val wantSound = !outputMuted && squelchOpen
+        // 淡入淡出：每块固定步进（≈0.05），把静噪/静音的硬开关软化为短渐变，
+        // 消除开关瞬间的咔哒声；每次 demodulate 都会重写 audioFrames，
+        // 所以就地乘增益不会累积复利。
+        val step = 0.05f
+        audioFade = if (wantSound) (audioFade + step).coerceAtMost(1f)
+                    else (audioFade - step).coerceAtLeast(0f)
+
+        if (audioFade <= 0f) {
+            // 静音/静噪关闭（且已淡至静）：扬声器不出声，但照样喂 AudioTrack（全零）。
             //
             // 为什么不直接不写：AudioTrack 的缓冲区会欠载，
             // 恢复声音的瞬间会先放出一段已经过期的旧音频——「咔」的一声爆音。
             // 持续喂零能让播放流保持连续，恢复时干净。
             writeTrack(track, muteBuf, frames)
             return
+        }
+        // 应用淡入/淡出增益后再输出（fade=1 时为原样输出，≈无损）
+        if (audioFade < 1f) {
+            for (i in 0 until frames * 2) {
+                audioFrames[i] = (audioFrames[i].toFloat() * audioFade).toInt().toShort()
+            }
         }
         writeTrack(track, audioFrames, frames)
     }
