@@ -84,14 +84,15 @@ object Demodulators {
             } else lockSmooth * 0.995f
 
             if (lockSmooth < 0.3f) {
-                // 单声道
-                return m to m
+                // 单声道台（或导频未锁）：mix=0，退化为 L=R=m
             }
             // 38k 开关解调：sub = LP(m·cos(2φ)) = (L−R)/2
-            // L = LP(m) + sub = (L+R)/2 + (L−R)/2；R = LP(m) − sub
+            // L = LP(m) + mix·sub；R = LP(m) − mix·sub；mix 随 lockSmooth 0.3→1
+            // 从 0 连续过渡到 1，消除单/立体声切换时的声像跳变与咔哒声。
+            val mix = ((lockSmooth - 0.3f) / 0.7f).coerceIn(0f, 1f)
             val sub = subLp.process((m * cos(2.0 * phase)).toFloat())
-            val l = sumLpL.process(m + sub)
-            val r = sumLpR.process(m - sub)
+            val l = sumLpL.process(m + sub * mix)
+            val r = sumLpR.process(m - sub * mix)
             return l to r
         }
 
