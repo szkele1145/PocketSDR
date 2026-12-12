@@ -182,6 +182,12 @@ class RdsDecoder(private val fs: Float) {
         var groupsOk = 0
         /** CRC 通过的块数，用来在候选之间挑「最可信」的那条 */
         var goodBlocks = 0
+        /** 已参与 PI 训练的 A 块数（CRC 通过且 PI 已锁定） */
+        var piTrainedBlocks = 0
+        /** 与锁定 PI 匹配的位数累计（每个 A 块 16 位） */
+        var piMatchedBits = 0
+        /** PI 位匹配率（0~1，用于相位选择的 tie-breaker，降低 BER） */
+        var piMatchRate: Float = 0f
         /** 收到的 group type 高 4 位（诊断用） */
         val groupTypes = IntArray(16)
 
@@ -220,6 +226,9 @@ class RdsDecoder(private val fs: Float) {
             afLfMf = false
             groupsOk = 0
             java.util.Arrays.fill(groupTypes, 0)
+            piTrainedBlocks = 0
+            piMatchedBits = 0
+            piMatchRate = 0f
         }
     }
 
@@ -332,6 +341,17 @@ class RdsDecoder(private val fs: Float) {
             s.blockIdx++
             s.expectBlock = (s.expectBlock + 1) and 3
             s.goodBlocks++
+            // PI 训练序列：A 块的低 16 位就是电台 PI 码，与已锁定的 PI 逐位比对，
+            // 累计该候选相位的 PI 位匹配率，作为相位选择的 tie-breaker（降低 BER）。
+            if (s.expectBlock == 1 && s.piCode >= 0) {
+                val pi = data and 0xFFFF
+                var matched = 0
+                var x = pi xor s.piCode
+                for (k in 0 until 16) { if ((x shr k) and 1 == 0) matched++ }
+                s.piTrainedBlocks++
+                s.piMatchedBits += matched
+                s.piMatchRate = s.piMatchedBits.toFloat() / (s.piTrainedBlocks * 16)
+            }
             refreshDiag()
             if (s.blockIdx == 4) {
                 decodeGroup(s)
@@ -352,15 +372,19 @@ class RdsDecoder(private val fs: Float) {
         }
     }
 
-    /** 汇总诊断计数：哪条候选流 CRC 通过得最多 */
+    /** 汇总诊断计数：哪条候选流 CRC 通过得最多；平票时以 PI 位匹配率打平。 */
     private fun refreshDiag() {
         var bestIdx = -1
         var best = 0
+        var bestRate = 0f
         var total = 0
         for (i in streams.indices) {
             val g = streams[i].goodBlocks
             total += g
-            if (g > best) { best = g; bestIdx = i }
+            // 主判据：CRC 通过块数更多；平票时 PI 匹配率更高者胜（训练序列约束）。
+            if (g > best || (g == best && g > 0 && streams[i].piMatchRate > bestRate)) {
+                best = g; bestRate = streams[i].piMatchRate; bestIdx = i
+            }
         }
         crcBlocksOk = total
         bestPhaseIdx = if (best > 0) bestIdx else -1
