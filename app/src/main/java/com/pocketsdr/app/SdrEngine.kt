@@ -943,18 +943,20 @@ class SdrEngine private constructor(
 
     private fun applySquelch(avgPower: Double) {
         val db = 10.0 * Math.log10(avgPower + 1e-12)
-        // EMA 平滑（α=0.35），信号强度条不抖动；静噪决策仍用瞬时 db，保持灵敏
-        signalDbSmooth = 0.35f * db.toFloat() + 0.65f * signalDbSmooth
-        signalDb = signalDbSmooth
+        // EMA 平滑（α=0.35）：信号强度条不抖动，且静噪决策也用平滑后的
+        // 强度，避免瞬时值噪声大在门限附近反复开关。
+        val smoothDb = 0.35f * db.toFloat() + 0.65f * signalDbSmooth
+        signalDbSmooth = smoothDb
+        signalDb = smoothDb
         if (squelchOpen) {
             // 已开：低于 阈值−3dB 才关（迟滞）
-            if (db < squelchDb - 3.0) {
+            if (smoothDb < squelchDb - 3.0) {
                 squelchOpen = false
                 openStreak = 0
             }
         } else {
             // 未开：连续 2 块超阈才开（防单块毛刺）
-            if (db > squelchDb) {
+            if (smoothDb > squelchDb) {
                 if (++openStreak >= 2) {
                     squelchOpen = true
                 }
