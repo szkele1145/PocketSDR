@@ -691,6 +691,11 @@ class SdrEngine private constructor(
         }
     }
 
+    /** 连续读失败计数，暂时性故障（USB 偶发超时）不立即判定断流，允许自恢复 */
+    private var readFailStreak = 0
+    /** 判定断流前的最大连续读失败次数（≈20×16ms=320ms 宽限期，够 USB 偶发超时自恢复） */
+    private val MAX_READ_FAIL_STREAK = 20
+
     // ---------- DSP 主循环 ----------
     private fun dspLoop() {
         while (running) {
@@ -700,12 +705,21 @@ class SdrEngine private constructor(
                 // 源返回 <=0 有两类：正常关闭（stop 时 running 已置 false），
                 // 以及真机读不到数据、端点复位也救不回来。后者如果静静退出，
                 // 用户看到的就是「频谱不动了、点哪都没反应」——必须明确告知。
-                if (running) {
-                    SdrLog.e("DSP", "数据源中断（read=$got），DSP 循环退出")
-                    ui.pushStatus("收流中断：设备无数据，请重新插拔 USB")
+                readFailStreak++
+                if (readFailStreak >= MAX_READ_FAIL_STREAK) {
+                    // 连续失败超过宽限期才判定为真正断流，避免偶发 USB 超时导致循环永久退出。
+                    if (running) {
+                        SdrLog.e("DSP", "数据源中断（连续 $readFailStreak 次 read<=$got），DSP 循环退出")
+                        ui.pushStatus("收流中断：设备无数据，请重新插拔 USB")
+                    }
+                    break
                 }
-                break
+                // 暂时性故障：短暂休眠后重试，不计入 blockCount，也不更新 lastDataMs。
+                try { Thread.sleep(16) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+                continue
             }
+            // 收到有效数据，重置连续失败计数
+            readFailStreak = 0
             updateSpectrum(got)
             demodulate(got)
             blockCount++
