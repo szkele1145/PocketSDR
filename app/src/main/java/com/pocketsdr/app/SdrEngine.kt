@@ -11,6 +11,7 @@ import com.pocketsdr.app.source.IQSource
 import com.pocketsdr.app.source.SimulatedSource
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -616,6 +617,7 @@ class SdrEngine private constructor(
         stageA.reset(); stageB.reset()
         audioDecL.reset(); audioDecR.reset()
         wfmDemod.reset(); nfmDemod.reset(); amDemod.reset()
+        wfmPeakLimiter.reset()
         nfmAudioLp.reset(); amAudioHpf.reset()
         ssbDemod.reset(); ssbAudioLp.reset(); ssbAudioHpf.reset()
         ssbAgc.reset(); narrowAgc.reset()
@@ -853,10 +855,14 @@ class SdrEngine private constructor(
             val la = audioDecL.process(l)
             val ra = audioDecR.process(r)
             if (la != null && ra != null) {
-                val fl = deempL.process(la) * volume * 32767f
-                val fr = deempR.process(ra) * volume * 32767f
-                audioFrames[frames * 2] = fl.coerceIn(-32767f, 32767f).toInt().toShort()
-                audioFrames[frames * 2 + 1] = fr.coerceIn(-32767f, 32767f).toInt().toShort()
+                var fl = deempL.process(la)
+                var fr = deempR.process(ra)
+                // WFM 峰值限制：强信号压增益，避免硬削顶爆音；弱信号增益=1，不放底噪
+                val lim = wfmPeakLimiter.processPeak(max(abs(fl), abs(fr)))
+                fl = fl * lim
+                fr = fr * lim
+                audioFrames[frames * 2] = (fl * volume * 32767f).coerceIn(-32767f, 32767f).toInt().toShort()
+                audioFrames[frames * 2 + 1] = (fr * volume * 32767f).coerceIn(-32767f, 32767f).toInt().toShort()
                 frames++
             }
         }
@@ -1010,6 +1016,8 @@ class SdrEngine private constructor(
     }
 
     private val audioFrames = ShortArray(BLOCK / 4)  // WFM 最坏 16384/8=2048 帧 ×2
+    /** WFM 峰值限制器：强信号压增益防爆音，弱信号不动（增益=1） */
+    private val wfmPeakLimiter = WfmPeakLimiter(256_000f)
 
     /**
      * 静音时喂给 AudioTrack 的全零缓冲。
@@ -1020,6 +1028,28 @@ class SdrEngine private constructor(
      * 内容永远是零，分配一次就够，不用每次填。
      */
     private val muteBuf = ShortArray(BLOCK / 4)
+    /**
+     * WFM 峰值限制器：强信号时压增益，防硬削顶爆音；弱信号不动（增益=1）。
+     * 只压不放，避免把底噪也放大。
+     */
+    private class WfmPeakLimiter(private val sampleRate: Float) {
+        private var gain = 1f
+        private var peakEnv = 0f
+        private val attackA = exp2(-1f / (0.010f * sampleRate))   // 10ms 攻击
+        private val releaseA = exp2(-1f / (0.30f * sampleRate))   // 300ms 释放
+        private fun exp2(x: Float): Float = java.lang.Math.exp(x.toDouble()).toFloat()
+
+        /** 传入当前样本峰值（绝对值，0~1），返回应乘的增益（0.05~1） */
+        fun processPeak(peak: Float): Float {
+            val ax = if (peak < 0f) -peak else peak
+            peakEnv = if (ax > peakEnv) attackA * peakEnv + (1f - attackA) * ax
+                     else releaseA * peakEnv + (1f - releaseA) * ax
+            val want = if (peakEnv > 0.8f) 0.8f / peakEnv else 1f
+            gain += (want - gain) * 0.005f
+            return gain.coerceIn(0.05f, 1f)
+        }
+        fun reset() { gain = 1f; peakEnv = 0f }
+    }
 }
 
 /** UI 桥：引擎 → UI 的单向推送（引擎线程调用） */
