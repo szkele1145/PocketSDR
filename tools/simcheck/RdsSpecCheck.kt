@@ -11,8 +11,9 @@ import kotlin.math.tan
  * ## 为什么要有这个测试
  *
  * v2.78.0 里踩过一个典型的坑：**编码器和解码器都把 RDS 的「段地址」写在了
- * B 块的 bit 1-0**，而 IEC 62106 规定段地址在 **bit 4-2**（bit 1-0 是
- * C1/C0 交通信息标志，真机上恒为 0）。
+ * B 块的 bit 4-2**，而 IEC 62106 规定段地址在 **bit 1-0**（bit 2-1 是 DI 标志）。
+ * 当时误信二手资料「纠正」到 bit 4-2，还用同样写错的参考实现互相验证通过；
+ * 最终拿 redsea（业界通用解码器）的 0B 真实抓包测试向量实测定案。
  *
  * 因为编码器和解码器「自洽」，桌面自检一路绿灯——但真机上所有段的段地址
  * 都会被读成 0，台名只能显示前 2 个字符。
@@ -32,17 +33,12 @@ fun main() {
     val fs = 256_000f
     val expected = "POCKETSD"
     val expectedRt = "HELLO FROM POCKETSDR"
-    val rdsOnce = RdsEncoder(expected, expectedRt).buildWave(fs)
-
     // 波形要**循环播放**才有足够的 group：编码器一轮只发 4 个 segment
     // （= 4 个 group），而且第一个 bit 因为没有前值可比会被跳过，
     // 导致第 1 个 group 必然错位 —— 一轮只够解出 3 个 group，
-    // 凑不齐 4 个 PS 段。真实电台是连续发射的，所以这里循环 6 遍。
-    val loops = 6
-    val rds = FloatArray(rdsOnce.size * loops)
-    for (k in 0 until loops) {
-        System.arraycopy(rdsOnce, 0, rds, k * rdsOnce.size, rdsOnce.size)
-    }
+    // 凑不齐 4 个 PS 段。真实电台是连续发射的，所以用 buildWave 连续波形（repeats=6）。
+    // 不要手动循环拼接——接缝处 57k 载波相位跳变会毁掉首个 PS 段（见 RdsCheck 注释）。
+    val rds = RdsEncoder(expected, expectedRt).buildWave(fs, 6)
 
     println("=== RDS 位布局交叉验证（独立参考实现）===")
 
@@ -79,7 +75,7 @@ fun main() {
 
     if (bestName == expected && bestRt == expectedRt) {
         println("PASS: 项目编码器的波形按 IEC 62106 独立解出来是 '$expected' / '$expectedRt'")
-        println("      —— 位布局（PS 段地址在 B 块 bit 4-2、RT 段地址在 A 块 bit 11-0）")
+        println("      —— 位布局（PS 段地址在 B 块 bit 1-0、RT 段地址在 B 块 bit 3-0 / A 块 bit 11-0）")
         println("         与规范一致")
         return
     }
