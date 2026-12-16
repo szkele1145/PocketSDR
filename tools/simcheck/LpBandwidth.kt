@@ -14,10 +14,9 @@ import kotlin.math.sin
 fun main() {
     val fs = 256_000f
     val expected = "POCKETSD"
-    val rdsOnce = RdsEncoder(expected).buildWave(fs)
-    // 循环 6 遍（与 spec check 一致）
-    val rds = FloatArray(rdsOnce.size * 6)
-    for (k in 0 until 6) System.arraycopy(rdsOnce, 0, rds, k * rdsOnce.size, rdsOnce.size)
+    // 用连续波形（buildWave 带 repeats 生成），不要手动循环拼接：
+    // 接缝处 57k 载波相位跳变会毁掉 PS 段 0，实验会误判台名（见 RdsCheck 注释）。
+    val rds = RdsEncoder(expected).buildWave(fs, 8)
 
     println("=== 数据低通带宽实验 ===")
     println("  目的：确认 2.8kHz 是不是最优，以及收窄能否抗邻带干扰。")
@@ -32,9 +31,9 @@ fun main() {
                 "  强邻台='${rStrong.first}' (crc=${rStrong.second})" +
                 "  弱邻台='${rWeak.first}' (crc=${rWeak.second})")
     }
-    println("  结论：带内干扰用低通滤不掉——强邻台下所有带宽全灭，弱邻台下全通。")
-    println("        无干扰时 2.8kHz 的 CRC 块数最高（91 vs 1500Hz 的 87），")
-    println("        故保持 2.8kHz 不变，不为一个不现实的场景牺牲灵敏度。")
+    println("  结论：带内干扰（59kHz）用低通滤不掉——强邻台下所有带宽全灭。")
+    println("        无干扰时 CRC 块数随带宽变化（看上方打印），保持 2.8kHz 不变，")
+    println("        不为一个不现实的场景牺牲灵敏度。")
 }
 
 /** 复刻解码链路（Costas + 可调低通 + 差分判决 + CRC），用于带宽实验 */
@@ -127,11 +126,13 @@ fun runWith(
                     expectBlock = (expectBlock + 1) and 3
                     if (blockIdx == 4) {
                         // 解 PS
+                        // PS 段地址在 B 块 bit 1-0（IEC 62106），与主解码器一致。
+                        // 之前这里误用 (b shr 2) and 0x7（bit 4-2），实验结论不可信。
                         val b = blockData[1]
                         val gtype = (b shr 12) and 0xF
                         if (gtype == 0 || gtype == 1) {
-                            val seg = (b shr 2) and 0x7
-                            if (seg <= 3) {
+                            val seg = b and 0x3
+                            if (seg in 0..3) {
                                 val d = blockData[3]
                                 val c1 = (d shr 8) and 0xFF
                                 val c2 = d and 0xFF
