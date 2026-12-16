@@ -168,9 +168,13 @@ class SimulatedSource(
         }
         // 96.6 台预生成 RDS 波形（RDS 的 PS 字段规定只有 8 个字符，
         // 之前的 "SIM RADIO" 是 9 个字符，会被截成 "SIM RADI"）
+        // repeats=32：生成约 26 秒连续波形再循环播放。只用 1 轮的话，每次
+        // rdsPos 回到开头时 57k 载波相位在接缝处跳变，毁掉紧随其后的
+        // 第一个 group（恰是 PS 段 0 的 "PO"）；多轮连续生成让接缝只
+        // 出现在整段首尾，PS 段 0 绝大部分时间可正常解码。
         if (rdsWave == null) {
             rdsWave = try {
-                RdsEncoder("POCKETSD").buildWave(sampleRate)
+                RdsEncoder("POCKETSD").buildWave(sampleRate, 32)
             } catch (_: Exception) { null }
         }
     }
