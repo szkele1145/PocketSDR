@@ -490,8 +490,8 @@ class RdsDecoder(private val fs: Float) {
         s.tp = ((b[1] shr 10) and 1) == 1
         s.ta = ((b[1] shr 4) and 1) == 1
 
-        // group 2A = RadioText。RT 的段地址在 **A 块 bit 11-0**（和 PS 完全不同
-        // 的位置），B 块 bit 4-1 里也有一份，两者应当一致。
+        // group 2A = RadioText。RT 的段地址在 **B 块 bit 3-0**（和 PS 段地址不在同一处：
+        // PS 在 B 块 bit 1-0，RT 在 B 块 bit 3-0），A 块永远是 PI 码。
         //
         // 规范里 RT 有 16 段 × 4 字符 = 64 字符。
         if (gtype == 2) {
