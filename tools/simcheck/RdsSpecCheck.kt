@@ -75,7 +75,7 @@ fun main() {
 
     if (bestName == expected && bestRt == expectedRt) {
         println("PASS: 项目编码器的波形按 IEC 62106 独立解出来是 '$expected' / '$expectedRt'")
-        println("      —— 位布局（PS 段地址在 B 块 bit 1-0、RT 段地址在 B 块 bit 3-0 / A 块 bit 11-0）")
+        println("      —— 位布局（PS 段地址在 B 块 bit 1-0、RT 段地址在 B 块 bit 3-0，A 块永远是 PI 码）")
         println("         与规范一致")
         return
     }
